@@ -1,0 +1,1 @@
+Fix `SolverSteel` applying `Control.joint_f` of FREE and DISTANCE joints along the axes of the joint's parent anchor instead of the world axes. Whenever that frame was rotated, for example by `parent_xform` or by a rotated parent body, the force and torque were rotated with it.

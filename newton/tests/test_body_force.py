@@ -200,6 +200,39 @@ def test_descendant_free_joint_f_world_force_under_rotated_parent(
     test.assertAlmostEqual(child_qd[5], 0.0, delta=1.0e-6)
 
 
+def test_root_joint_f_world_wrench_under_rotated_anchor(test: TestBodyForce, device, solver_fn):
+    """Apply a root FREE or DISTANCE ``joint_f`` in world axes about the child COM whatever the parent anchor."""
+    builder = newton.ModelBuilder(gravity=(0.0, 0.0, 0.0))
+    anchor = wp.transform(
+        wp.vec3(0.3, -0.2, 0.5), wp.quat_from_axis_angle(wp.normalize(wp.vec3(1.0, 2.0, 3.0)), wp.pi * 0.6)
+    )
+    mass, inertia = 2.0, 0.5
+    # An isotropic inertia keeps the expected angular velocity free of gyroscopic terms.
+    free, distance = (
+        builder.add_link(mass=mass, inertia=wp.mat33(np.eye(3) * inertia), com=wp.vec3(0.2, -0.1, 0.05))
+        for _ in range(2)
+    )
+    builder.add_articulation([builder.add_joint_free(free, parent_xform=anchor)])
+    builder.add_articulation([builder.add_joint_distance(-1, distance, parent_xform=anchor, max_distance=-1.0)])
+
+    model = builder.finalize(device=device)
+    solver = solver_fn(model)
+    state_0, state_1 = model.state(), model.state()
+    control = model.control()
+    newton.eval_fk(model, state_0.joint_q, state_0.joint_qd, state_0)
+
+    wrench = np.array([10.0, -4.0, 6.0, 1.0, 2.0, -3.0], dtype=np.float32)
+    control.joint_f.assign(np.tile(wrench, model.body_count))
+    sim_dt = 0.01
+    solver.step(state_0, state_1, control, None, sim_dt)
+
+    expected_qd = wrench * sim_dt / np.array([mass] * 3 + [inertia] * 3)
+    body_qd = state_1.body_qd.numpy()
+    for joint_type, body in (("free", free), ("distance", distance)):
+        with test.subTest(joint_type=joint_type):
+            np.testing.assert_allclose(body_qd[body], expected_qd, atol=1.0e-4)
+
+
 def _steel(model):
     return newton.solvers.SolverSteel(model)
 
@@ -556,13 +589,19 @@ for device in devices:
                     use_control=use_control,
                 )
 
-# Steel supports FREE joints only at articulation roots.
 for device in devices:
-    for solver_name in ("xpbd", "featherstone"):
+    for solver_name in ("xpbd", "featherstone", "steel"):
         add_function_test(
             TestBodyForce,
             f"test_descendant_free_joint_f_world_force_under_rotated_parent_{solver_name}",
             test_descendant_free_joint_f_world_force_under_rotated_parent,
+            devices=[device],
+            solver_fn=solvers[solver_name],
+        )
+        add_function_test(
+            TestBodyForce,
+            f"test_root_joint_f_world_wrench_under_rotated_anchor_{solver_name}",
+            test_root_joint_f_world_wrench_under_rotated_anchor,
             devices=[device],
             solver_fn=solvers[solver_name],
         )

@@ -694,9 +694,14 @@ def jcalc_tau(
         return
 
     if type == JointType.FREE or type == JointType.DISTANCE:
+        # ``joint_f`` is a world-frame wrench about the child COM; project it onto the anchor axes of
+        # these DOFs. The angular columns' linear part is a lever to the solve origin, so leave it out.
+        force = wp.vec3(joint_f[dof_start + 0], joint_f[dof_start + 1], joint_f[dof_start + 2])
+        torque = wp.vec3(joint_f[dof_start + 3], joint_f[dof_start + 4], joint_f[dof_start + 5])
         for i in range(6):
             S_s = joint_S_s[dof_start + i]
-            value = -wp.dot(S_s, body_f_s) + joint_f[dof_start + i]
+            applied_f = wp.dot(wp.spatial_top(S_s), force) if i < 3 else wp.dot(wp.spatial_bottom(S_s), torque)
+            value = -wp.dot(S_s, body_f_s) + applied_f
             if add_existing_tau != 0:
                 value += tau[dof_start + i]
             tau[dof_start + i] = value
